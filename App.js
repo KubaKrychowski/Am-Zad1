@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useReducer, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,21 +15,77 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
 
-const PURPLE = '#6C63FF';
-const LIGHT_GRAY = '#F4F4F8';
-const DARK = '#1A1A2E';
+const NEON = '#00FFB3';
+const BG = '#0A0A0A';
+const CARD = '#161616';
+const SURFACE = '#1E1E1E';
+const TEXT = '#F0F0F0';
+const MUTED = '#555555';
 
 const SHOPS = ['Biedronka', 'Lidl', 'Żabka', 'Carrefour', 'Aldi', 'Inny'];
 
-const initialProducts = [
-  { id: '1', name: 'Mleko', price: '3.99', shop: 'Biedronka', bought: false },
-  { id: '2', name: 'Chleb', price: '4.50', shop: 'Lidl', bought: false },
-  { id: '3', name: 'Masło', price: '8.99', shop: 'Biedronka', bought: true },
-];
+const initialState = {
+  products: [],
+  modalVisible: false,
+  name: '',
+  price: '',
+  shop: SHOPS[0],
+  filterShop: 'Wszystkie',
+  filterMinPrice: '',
+  filterMaxPrice: '',
+  showFilters: false,
+};
 
-// ── Własny dropdown (bez natywnych modułów) ──────────────────────────────────
+function reducer(state, action) {
+  switch (action.type) {
+    case 'ADD_PRODUCT':
+      return {
+        ...state,
+        products: [action.payload, ...state.products],
+        modalVisible: false,
+        name: '',
+        price: '',
+        shop: SHOPS[0],
+      };
+    case 'DELETE_PRODUCT':
+      return {
+        ...state,
+        products: state.products.filter((p) => p.id !== action.payload),
+      };
+    case 'TOGGLE_BOUGHT':
+      return {
+        ...state,
+        products: state.products.map((p) =>
+          p.id === action.payload ? { ...p, bought: !p.bought } : p
+        ),
+      };
+    case 'OPEN_MODAL':
+      return { ...state, modalVisible: true };
+    case 'CLOSE_MODAL':
+      return { ...state, modalVisible: false, name: '', price: '', shop: SHOPS[0] };
+    case 'SET_NAME':
+      return { ...state, name: action.payload };
+    case 'SET_PRICE':
+      return { ...state, price: action.payload };
+    case 'SET_SHOP':
+      return { ...state, shop: action.payload };
+    case 'SET_FILTER_SHOP':
+      return { ...state, filterShop: action.payload };
+    case 'SET_FILTER_MIN_PRICE':
+      return { ...state, filterMinPrice: action.payload };
+    case 'SET_FILTER_MAX_PRICE':
+      return { ...state, filterMaxPrice: action.payload };
+    case 'CLEAR_FILTERS':
+      return { ...state, filterShop: 'Wszystkie', filterMinPrice: '', filterMaxPrice: '' };
+    case 'TOGGLE_FILTERS':
+      return { ...state, showFilters: !state.showFilters };
+    default:
+      return state;
+  }
+}
+
 function Dropdown({ options, value, onChange, placeholder }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = React.useState(false);
   return (
     <>
       <TouchableOpacity
@@ -78,34 +134,21 @@ function Dropdown({ options, value, onChange, placeholder }) {
     </>
   );
 }
-// ────────────────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [products, setProducts] = useState(initialProducts);
+  const [state, dispatch] = useReducer(reducer, initialState);
+  const { products, modalVisible, name, price, shop, filterShop, filterMinPrice, filterMaxPrice, showFilters } = state;
 
-  // stan modala dodawania
-  const [modalVisible, setModalVisible] = useState(false);
-  const [name, setName] = useState('');
-  const [price, setPrice] = useState('');
-  const [shop, setShop] = useState(SHOPS[0]);
-
-  // filtry
-  const [filterShop, setFilterShop] = useState('Wszystkie');
-  const [filterMaxPrice, setFilterMaxPrice] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-
-  // ── Filtrowanie ────────────────────────────────────────────────────────────
   const filtered = useMemo(() => {
     return products.filter((p) => {
       const shopMatch = filterShop === 'Wszystkie' || p.shop === filterShop;
-      const priceMatch =
-        filterMaxPrice === '' ||
-        parseFloat(p.price) <= parseFloat(filterMaxPrice);
-      return shopMatch && priceMatch;
+      const val = parseFloat(p.price);
+      const minMatch = filterMinPrice === '' || val >= parseFloat(filterMinPrice);
+      const maxMatch = filterMaxPrice === '' || val <= parseFloat(filterMaxPrice);
+      return shopMatch && minMatch && maxMatch;
     });
-  }, [products, filterShop, filterMaxPrice]);
+  }, [products, filterShop, filterMinPrice, filterMaxPrice]);
 
-  // ── Sekcje SectionList ─────────────────────────────────────────────────────
   const sections = useMemo(() => {
     const toBuy = filtered.filter((p) => !p.bought);
     const bought = filtered.filter((p) => p.bought);
@@ -115,7 +158,6 @@ export default function App() {
     return result;
   }, [filtered]);
 
-  // ── Dodawanie ──────────────────────────────────────────────────────────────
   const addProduct = () => {
     if (!name.trim()) {
       Alert.alert('Błąd', 'Podaj nazwę produktu.');
@@ -126,45 +168,34 @@ export default function App() {
       Alert.alert('Błąd', 'Podaj prawidłową cenę (np. 3.99).');
       return;
     }
-    const newProduct = {
-      id: Date.now().toString(),
-      name: name.trim(),
-      price: parsedPrice.toFixed(2),
-      shop,
-      bought: false,
-    };
-    setProducts((prev) => [newProduct, ...prev]);
-    setName('');
-    setPrice('');
-    setShop(SHOPS[0]);
-    setModalVisible(false);
+    dispatch({
+      type: 'ADD_PRODUCT',
+      payload: {
+        id: Date.now().toString(),
+        name: name.trim(),
+        price: parsedPrice.toFixed(2),
+        shop,
+        bought: false,
+      },
+    });
   };
 
-  // ── Usuwanie ───────────────────────────────────────────────────────────────
   const deleteProduct = (id) => {
     Alert.alert('Usuń produkt', 'Czy na pewno chcesz usunąć ten produkt?', [
       { text: 'Anuluj', style: 'cancel' },
       {
         text: 'Usuń',
         style: 'destructive',
-        onPress: () => setProducts((prev) => prev.filter((p) => p.id !== id)),
+        onPress: () => dispatch({ type: 'DELETE_PRODUCT', payload: id }),
       },
     ]);
   };
 
-  // ── Zaznaczanie jako kupione ───────────────────────────────────────────────
-  const toggleBought = (id) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, bought: !p.bought } : p))
-    );
-  };
-
-  // ── Render elementu listy ──────────────────────────────────────────────────
   const renderItem = ({ item }) => (
     <View style={[styles.item, item.bought && styles.itemBought]}>
       <TouchableOpacity
         style={[styles.checkBox, item.bought && styles.checkBoxDone]}
-        onPress={() => toggleBought(item.id)}
+        onPress={() => dispatch({ type: 'TOGGLE_BOUGHT', payload: item.id })}
       >
         <Text style={styles.checkMark}>{item.bought ? '✓' : ''}</Text>
       </TouchableOpacity>
@@ -193,319 +224,324 @@ export default function App() {
     </View>
   );
 
-  // ── Render główny ──────────────────────────────────────────────────────────
   return (
     <SafeAreaProvider>
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <StatusBar style="light" />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+        <StatusBar style="light" />
 
-      {/* ── Nagłówek ── */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Lista Zakupów</Text>
-        <View style={styles.headerButtons}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Lista Zakupów</Text>
           <TouchableOpacity
             style={styles.filterToggleBtn}
-            onPress={() => setShowFilters((v) => !v)}
+            onPress={() => dispatch({ type: 'TOGGLE_FILTERS' })}
           >
             <Text style={styles.filterToggleBtnText}>
               {showFilters ? 'Ukryj' : 'Filtry'}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.addBtn}
-            onPress={() => setModalVisible(true)}
-          >
-            <Text style={styles.addBtnText}>+ Dodaj</Text>
-          </TouchableOpacity>
         </View>
-      </View>
 
-      {/* ── Panel filtrów ── */}
-      {showFilters && (
-        <View style={styles.filtersPanel}>
-          <Text style={styles.filterLabel}>Sklep:</Text>
-          <Dropdown
-            options={['Wszystkie', ...SHOPS]}
-            value={filterShop}
-            onChange={setFilterShop}
-            placeholder="Wybierz sklep"
-          />
-
-          <Text style={styles.filterLabel}>Maks. cena (zł):</Text>
-          <TextInput
-            style={styles.filterInput}
-            placeholder="np. 10.00"
-            keyboardType="numeric"
-            value={filterMaxPrice}
-            onChangeText={setFilterMaxPrice}
-          />
-
-          <TouchableOpacity
-            style={styles.clearBtn}
-            onPress={() => {
-              setFilterShop('Wszystkie');
-              setFilterMaxPrice('');
-            }}
-          >
-            <Text style={styles.clearBtnText}>Wyczyść filtry</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* ── SectionList ── */}
-      <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        renderSectionHeader={renderSectionHeader}
-        ListEmptyComponent={
-          <Text style={styles.emptyText}>Brak produktów. Dodaj pierwszy!</Text>
-        }
-        contentContainerStyle={sections.length === 0 && styles.emptyContainer}
-      />
-
-      {/* ── Modal: dodaj produkt ── */}
-      <Modal visible={modalVisible} animationType="slide" transparent>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Nowy produkt</Text>
-
-            <Text style={styles.inputLabel}>Nazwa</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="np. Mleko"
-              value={name}
-              onChangeText={setName}
-            />
-
-            <Text style={styles.inputLabel}>Cena (zł)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="np. 3.99"
-              keyboardType="numeric"
-              value={price}
-              onChangeText={setPrice}
-            />
-
-            <Text style={styles.inputLabel}>Sklep</Text>
+        {showFilters && (
+          <View style={styles.filtersPanel}>
+            <Text style={styles.filterLabel}>Sklep:</Text>
             <Dropdown
-              options={SHOPS}
-              value={shop}
-              onChange={setShop}
+              options={['Wszystkie', ...SHOPS]}
+              value={filterShop}
+              onChange={(v) => dispatch({ type: 'SET_FILTER_SHOP', payload: v })}
               placeholder="Wybierz sklep"
             />
 
-            <View style={styles.modalButtons}>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.cancelBtn]}
-                onPress={() => setModalVisible(false)}
-              >
-                <Text style={styles.cancelBtnText}>Anuluj</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.confirmBtn]}
-                onPress={addProduct}
-              >
-                <Text style={styles.confirmBtnText}>Dodaj</Text>
-              </TouchableOpacity>
+            <Text style={styles.filterLabel}>Cena (zł):</Text>
+            <View style={styles.priceRangeRow}>
+              <TextInput
+                style={[styles.filterInput, styles.priceRangeInput]}
+                placeholder="od"
+                placeholderTextColor={MUTED}
+                keyboardType="numeric"
+                value={filterMinPrice}
+                onChangeText={(v) => dispatch({ type: 'SET_FILTER_MIN_PRICE', payload: v })}
+              />
+              <Text style={styles.priceRangeDash}>—</Text>
+              <TextInput
+                style={[styles.filterInput, styles.priceRangeInput]}
+                placeholder="do"
+                placeholderTextColor={MUTED}
+                keyboardType="numeric"
+                value={filterMaxPrice}
+                onChangeText={(v) => dispatch({ type: 'SET_FILTER_MAX_PRICE', payload: v })}
+              />
             </View>
+
+            <TouchableOpacity
+              style={styles.clearBtn}
+              onPress={() => dispatch({ type: 'CLEAR_FILTERS' })}
+            >
+              <Text style={styles.clearBtnText}>Wyczyść filtry</Text>
+            </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
-    </SafeAreaView>
+        )}
+
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          renderSectionHeader={renderSectionHeader}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>Brak produktów. Dodaj pierwszy!</Text>
+          }
+          contentContainerStyle={sections.length === 0 && styles.emptyContainer}
+        />
+
+        <Modal visible={modalVisible} animationType="slide" transparent>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalOverlay}
+          >
+            <View style={styles.modalContent}>
+              <Text style={styles.modalTitle}>Nowy produkt</Text>
+
+              <Text style={styles.inputLabel}>Nazwa</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="np. Mleko"
+                value={name}
+                onChangeText={(v) => dispatch({ type: 'SET_NAME', payload: v })}
+              />
+
+              <Text style={styles.inputLabel}>Cena (zł)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="np. 3.99"
+                keyboardType="numeric"
+                value={price}
+                onChangeText={(v) => dispatch({ type: 'SET_PRICE', payload: v })}
+              />
+
+              <Text style={styles.inputLabel}>Sklep</Text>
+              <Dropdown
+                options={SHOPS}
+                value={shop}
+                onChange={(v) => dispatch({ type: 'SET_SHOP', payload: v })}
+                placeholder="Wybierz sklep"
+              />
+
+              <View style={styles.modalButtons}>
+                <TouchableOpacity
+                  style={[styles.modalBtn, styles.cancelBtn]}
+                  onPress={() => dispatch({ type: 'CLOSE_MODAL' })}
+                >
+                  <Text style={styles.cancelBtnText}>Anuluj</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modalBtn, styles.confirmBtn]}
+                  onPress={addProduct}
+                >
+                  <Text style={styles.confirmBtnText}>Dodaj</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={() => dispatch({ type: 'OPEN_MODAL' })}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.fabText}>+</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
-// ── Style ────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: LIGHT_GRAY },
+  container: { flex: 1, backgroundColor: BG },
 
-  // Header
   header: {
-    backgroundColor: PURPLE,
+    backgroundColor: BG,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  headerTitle: { color: '#fff', fontSize: 20, fontWeight: '700' },
-  headerButtons: { flexDirection: 'row', gap: 8 },
-  filterToggleBtn: {
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  filterToggleBtnText: { color: '#fff', fontWeight: '600' },
-  addBtn: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  addBtnText: { color: PURPLE, fontWeight: '700' },
-
-  // Filtry
-  filtersPanel: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: '#1F1F1F',
   },
-  filterLabel: { fontSize: 13, fontWeight: '600', color: '#555', marginTop: 8, marginBottom: 4 },
-  filterInput: {
+  headerTitle: { color: TEXT, fontSize: 22, fontWeight: '800', letterSpacing: 1 },
+  filterToggleBtn: {
     borderWidth: 1,
-    borderColor: '#CCC',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: LIGHT_GRAY,
-    fontSize: 14,
+    borderColor: MUTED,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 4,
   },
-  clearBtn: { marginTop: 10, alignSelf: 'flex-end' },
-  clearBtnText: { color: PURPLE, fontWeight: '600' },
-
-  // Section header
-  sectionHeader: {
-    backgroundColor: '#E8E6FF',
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    marginTop: 8,
-  },
-  sectionHeaderText: { fontWeight: '700', color: PURPLE, fontSize: 13 },
-
-  // Produkt
-  item: {
-    backgroundColor: '#fff',
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 12,
-    marginTop: 8,
-    borderRadius: 12,
-    padding: 12,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-  },
-  itemBought: { opacity: 0.5 },
-  checkBox: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 2,
-    borderColor: PURPLE,
+  filterToggleBtnText: { color: MUTED, fontWeight: '600', fontSize: 13 },
+  fab: {
+    position: 'absolute',
+    bottom: 28,
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: NEON,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    elevation: 6,
+    shadowColor: NEON,
+    shadowOpacity: 0.4,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 10,
   },
-  checkBoxDone: { backgroundColor: PURPLE },
-  checkMark: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  fabText: { color: BG, fontSize: 28, fontWeight: '300', lineHeight: 32 },
+
+  filtersPanel: {
+    backgroundColor: CARD,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F1F',
+  },
+  filterLabel: { fontSize: 11, fontWeight: '700', color: MUTED, marginTop: 10, marginBottom: 6, letterSpacing: 1.5, textTransform: 'uppercase' },
+  filterInput: {
+    borderBottomWidth: 1,
+    borderColor: '#2A2A2A',
+    paddingHorizontal: 0,
+    paddingVertical: 8,
+    backgroundColor: 'transparent',
+    fontSize: 15,
+    color: TEXT,
+  },
+  priceRangeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  priceRangeInput: { flex: 1, marginBottom: 0 },
+  priceRangeDash: { color: MUTED, fontSize: 16 },
+  clearBtn: { marginTop: 14, alignSelf: 'flex-start' },
+  clearBtnText: { color: NEON, fontWeight: '600', fontSize: 13 },
+
+  sectionHeader: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionHeaderText: { fontWeight: '700', color: NEON, fontSize: 11, letterSpacing: 2, textTransform: 'uppercase' },
+
+  item: {
+    backgroundColor: CARD,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginTop: 6,
+    borderRadius: 2,
+    padding: 14,
+    borderLeftWidth: 3,
+    borderLeftColor: NEON,
+  },
+  itemBought: { borderLeftColor: '#2A2A2A', opacity: 0.4 },
+  checkBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 2,
+    borderWidth: 1.5,
+    borderColor: NEON,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  checkBoxDone: { backgroundColor: NEON, borderColor: NEON },
+  checkMark: { color: BG, fontWeight: '900', fontSize: 12 },
   itemInfo: { flex: 1 },
-  itemName: { fontSize: 16, fontWeight: '600', color: DARK },
-  itemNameBought: { textDecorationLine: 'line-through', color: '#999' },
-  itemDetails: { fontSize: 12, color: '#777', marginTop: 2 },
+  itemName: { fontSize: 15, fontWeight: '600', color: TEXT },
+  itemNameBought: { textDecorationLine: 'line-through', color: MUTED },
+  itemDetails: { fontSize: 12, color: MUTED, marginTop: 3 },
   deleteBtn: {
     padding: 6,
-    backgroundColor: '#FFE5E5',
-    borderRadius: 8,
     marginLeft: 8,
   },
-  deleteBtnText: { color: '#E53935', fontWeight: '700' },
+  deleteBtnText: { color: '#FF4545', fontWeight: '700', fontSize: 16 },
 
-  // Pusty stan
   emptyContainer: { flex: 1, justifyContent: 'center' },
-  emptyText: { textAlign: 'center', color: '#999', fontSize: 16, marginTop: 60 },
+  emptyText: { textAlign: 'center', color: MUTED, fontSize: 14, marginTop: 60, letterSpacing: 0.5 },
 
-  // Modal
   modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(0,0,0,0.7)',
   },
   modalContent: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: CARD,
+    borderTopWidth: 1,
+    borderTopColor: NEON,
     padding: 24,
     paddingBottom: 40,
   },
   modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: DARK,
-    marginBottom: 16,
-    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: '800',
+    color: TEXT,
+    marginBottom: 20,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
   },
-  inputLabel: { fontSize: 13, fontWeight: '600', color: '#555', marginBottom: 4 },
+  inputLabel: { fontSize: 11, fontWeight: '700', color: MUTED, marginBottom: 6, letterSpacing: 1.5, textTransform: 'uppercase' },
   input: {
-    borderWidth: 1,
-    borderColor: '#CCC',
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderColor: '#2A2A2A',
+    paddingHorizontal: 0,
     paddingVertical: 10,
-    marginBottom: 14,
+    marginBottom: 20,
     fontSize: 15,
-    backgroundColor: LIGHT_GRAY,
+    color: TEXT,
+    backgroundColor: 'transparent',
   },
-  modalButtons: { flexDirection: 'row', gap: 12, marginTop: 16 },
+  modalButtons: { flexDirection: 'row', gap: 12, marginTop: 8 },
   modalBtn: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 2,
     alignItems: 'center',
   },
-  cancelBtn: { backgroundColor: LIGHT_GRAY },
-  cancelBtnText: { color: '#555', fontWeight: '600', fontSize: 15 },
-  confirmBtn: { backgroundColor: PURPLE },
-  confirmBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  cancelBtn: { borderWidth: 1, borderColor: MUTED },
+  cancelBtnText: { color: MUTED, fontWeight: '600', fontSize: 14 },
+  confirmBtn: { backgroundColor: NEON },
+  confirmBtnText: { color: BG, fontWeight: '800', fontSize: 14 },
 
-  // Dropdown
   dropdownBtn: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#CCC',
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderColor: '#2A2A2A',
+    paddingHorizontal: 0,
     paddingVertical: 10,
-    marginBottom: 14,
-    backgroundColor: LIGHT_GRAY,
+    marginBottom: 20,
+    backgroundColor: 'transparent',
   },
-  dropdownBtnText: { fontSize: 15, color: DARK },
-  dropdownArrow: { fontSize: 14, color: '#888' },
+  dropdownBtnText: { fontSize: 15, color: TEXT },
+  dropdownArrow: { fontSize: 13, color: NEON },
   dropdownOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
-    paddingHorizontal: 40,
+    paddingHorizontal: 30,
   },
   dropdownMenu: {
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    maxHeight: 280,
+    backgroundColor: SURFACE,
+    borderRadius: 2,
+    maxHeight: 300,
     overflow: 'hidden',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2A2A2A',
   },
   dropdownItem: {
     paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingVertical: 15,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
+    borderBottomColor: '#1A1A1A',
   },
-  dropdownItemActive: { backgroundColor: '#F0EEFF' },
-  dropdownItemText: { fontSize: 15, color: DARK },
-  dropdownItemTextActive: { color: PURPLE, fontWeight: '700' },
+  dropdownItemActive: { borderLeftWidth: 3, borderLeftColor: NEON },
+  dropdownItemText: { fontSize: 15, color: TEXT },
+  dropdownItemTextActive: { color: NEON, fontWeight: '700' },
 });
